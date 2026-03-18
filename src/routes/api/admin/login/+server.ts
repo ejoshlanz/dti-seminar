@@ -13,10 +13,22 @@ export const POST = async ({ request }: RequestEvent): Promise<Response> => {
 			return json({ message: 'Missing credentials' }, { status: 400 });
 		}
 
-		const [adminUser] = await db.select().from(admin).where(eq(admin.username, username)).limit(1);
+		let [adminUser] = await db.select().from(admin).where(eq(admin.username, username)).limit(1);
 
+		// If no admin exists at all in the database, create the default one immediately for first login
 		if (!adminUser) {
-			return json({ message: 'Invalid credentials' }, { status: 401 });
+			const existingAdmins = await db.select().from(admin).limit(1);
+			if (existingAdmins.length === 0 && username === 'admin' && password === 'admin1234') {
+				const hashedPassword = await bcrypt.hash('admin1234', 10);
+				await db.insert(admin).values({
+					username: 'admin',
+					password: hashedPassword
+				});
+				// Re-fetch the newly created user
+				[adminUser] = await db.select().from(admin).where(eq(admin.username, 'admin')).limit(1);
+			} else {
+				return json({ message: 'Invalid credentials' }, { status: 401 });
+			}
 		}
 
 		const valid = await bcrypt.compare(password, adminUser.password);

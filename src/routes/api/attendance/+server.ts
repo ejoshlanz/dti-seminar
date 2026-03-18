@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestEvent } from '@sveltejs/kit';
 import { db } from '$lib/server/db';
-import { attendance, student, settings } from '$lib/server/db/schema';
+import { attendance, guest, settings } from '$lib/server/db/schema';
 import { eq, desc, inArray } from 'drizzle-orm';
 
 export const GET = async (): Promise<Response> => {
@@ -9,28 +9,35 @@ export const GET = async (): Promise<Response> => {
 		const records = await db
 			.select({
 				id: attendance.id,
-				studentId: attendance.studentId,
+				guestId: attendance.guestId,
 				timeIn: attendance.timeIn,
 				createdAt: attendance.createdAt,
-				name: student.name,
-				course: student.course
+				firstName: guest.firstName,
+				lastName: guest.lastName,
+				company: guest.company,
+				email: guest.email,
+				sex: guest.sex,
+				age: guest.age,
+				employmentStatus: guest.employmentStatus,
+				socialClassification: guest.socialClassification
 			})
 			.from(attendance)
-			.leftJoin(student, eq(attendance.studentId, student.studentId))
+			.leftJoin(guest, eq(attendance.guestId, guest.guestId))
 			.orderBy(desc(attendance.timeIn));
 
 		return json(records);
 	} catch (e: any) {
+		console.error(e);
 		return json({ error: 'Failed to fetch attendance' }, { status: 500 });
 	}
 };
 
 export const POST = async ({ request }: RequestEvent): Promise<Response> => {
 	try {
-		const { studentId, deviceKey } = await request.json();
+		const { guestId, deviceKey } = await request.json();
 
-		if (!studentId) {
-			return json({ message: 'Missing Student ID' }, { status: 400 });
+		if (!guestId) {
+			return json({ message: 'Missing Guest ID' }, { status: 400 });
 		}
 
 		// 1. Check if attendance is open/closed
@@ -57,46 +64,41 @@ export const POST = async ({ request }: RequestEvent): Promise<Response> => {
 			}
 		}
 
-		// Verify student exists
-		const [existingStudent] = await db
+		// Verify guest exists
+		const [existingGuest] = await db
 			.select()
-			.from(student)
-			.where(eq(student.studentId, studentId))
+			.from(guest)
+			.where(eq(guest.guestId, guestId))
 			.limit(1);
 
-		if (!existingStudent) {
-			return json({ message: 'Student ID not found.' }, { status: 404 });
+		if (!existingGuest) {
+			return json({ message: 'Guest ID not found.' }, { status: 404 });
 		}
 
 		// Device Lock Check
-		if (existingStudent.deviceId) {
-			if (existingStudent.deviceId !== deviceKey) {
-				return json(
-					{ message: 'This student ID is locked to another device.' },
-					{ status: 403 }
-				);
+		if (existingGuest.deviceId) {
+			if (existingGuest.deviceId !== deviceKey) {
+				return json({ message: 'This Guest ID is locked to another device.' }, { status: 403 });
 			}
 		} else if (deviceKey) {
 			// First time, lock the device
-			await db
-				.update(student)
-				.set({ deviceId: deviceKey })
-				.where(eq(student.studentId, studentId));
+			await db.update(guest).set({ deviceId: deviceKey }).where(eq(guest.guestId, guestId));
 		}
 
 		// Check for existing attendance
 		const [existingAttendance] = await db
 			.select()
 			.from(attendance)
-			.where(eq(attendance.studentId, studentId))
+			.where(eq(attendance.guestId, guestId))
 			.limit(1);
 
 		if (existingAttendance) {
-			return json({ message: 'Attendance already recorded.' }); // Return success but don't duplicate
+			// Already recorded, return success but don't duplicate
+			return json({ message: 'Attendance already recorded.' });
 		}
 
 		await db.insert(attendance).values({
-			studentId,
+			guestId,
 			timeIn: new Date()
 		});
 
@@ -104,5 +106,18 @@ export const POST = async ({ request }: RequestEvent): Promise<Response> => {
 	} catch (e: any) {
 		console.error(e);
 		return json({ message: 'Failed to record attendance.' }, { status: 500 });
+	}
+};
+
+export const DELETE = async ({ request }: RequestEvent): Promise<Response> => {
+	try {
+		const { id } = await request.json();
+		if (!id) return json({ message: 'ID required' }, { status: 400 });
+
+		await db.delete(attendance).where(eq(attendance.id, id));
+		return json({ success: true });
+	} catch (e) {
+		console.error(e);
+		return json({ message: 'Failed to delete attendance' }, { status: 500 });
 	}
 };

@@ -1,29 +1,39 @@
 import { json } from '@sveltejs/kit';
 import type { RequestEvent } from '@sveltejs/kit';
 import { db } from '$lib/server/db';
-import { evaluation, settings, student } from '$lib/server/db/schema';
+import { evaluation, settings, guest } from '$lib/server/db/schema';
 import { eq, inArray } from 'drizzle-orm';
 
 export const GET = async ({ url }: RequestEvent): Promise<Response> => {
 	try {
-        const studentId = url.searchParams.get('studentId');
-        if (!studentId) {
-            return json({ submitted: false }, { status: 400 });
-        }
+		const guestId = url.searchParams.get('guestId');
+		if (!guestId) {
+			return json({ submitted: false }, { status: 400 });
+		}
 
-		// Verify student exists
-		const [validStudent] = await db.select().from(student).where(eq(student.studentId, studentId)).limit(1);
-        if (!validStudent) {
-            return json({ submitted: false, isOpen: false, message: 'Student ID not found.' }, { status: 404 });
-        }
+		// Verify guest exists
+		const [validGuest] = await db.select().from(guest).where(eq(guest.guestId, guestId)).limit(1);
+		if (!validGuest) {
+			return json(
+				{ submitted: false, isOpen: false, message: 'Guest ID not found.' },
+				{ status: 404 }
+			);
+		}
 
-        const [existing] = await db.select().from(evaluation).where(eq(evaluation.studentId, studentId)).limit(1);
-        
-        // Fetch settings
-		const settingRecords = await db.select().from(settings).where(inArray(settings.key, ['evaluation_open_time', 'evaluation_close_time']));
+		const [existing] = await db
+			.select()
+			.from(evaluation)
+			.where(eq(evaluation.guestId, guestId))
+			.limit(1);
+
+		// Fetch settings
+		const settingRecords = await db
+			.select()
+			.from(settings)
+			.where(inArray(settings.key, ['evaluation_open_time', 'evaluation_close_time']));
 		const settingsMap: Record<string, string> = {};
-		settingRecords.forEach(s => settingsMap[s.key] = s.value || '');
-		
+		settingRecords.forEach((s) => (settingsMap[s.key] = s.value || ''));
+
 		let isOpen = true;
 		let message = '';
 		let openTime = settingsMap['evaluation_open_time'];
@@ -46,13 +56,13 @@ export const GET = async ({ url }: RequestEvent): Promise<Response> => {
 			}
 		}
 
-        return json({ 
-            submitted: !!existing,
-            isOpen,
-            message,
+		return json({
+			submitted: !!existing,
+			isOpen,
+			message,
 			openTime,
 			closeTime
-        });
+		});
 	} catch (e: any) {
 		console.error(e);
 		return json({ error: 'Failed to verify submission' }, { status: 500 });
